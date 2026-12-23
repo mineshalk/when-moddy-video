@@ -1,5 +1,5 @@
 import { google } from 'googleapis';
-import { mkdir, writeFile } from 'fs/promises';
+import { mkdir, readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
 
 if (!process.env.CHANNEL_ID) {
@@ -59,6 +59,12 @@ async function main() {
     await mkdir(join(process.cwd(), 'public/data'), { recursive: true });
 
     const videoData = await fetchLatestVideo();
+    const current = await readFile(path, 'utf8').then(JSON.parse).catch(() => null);
+    if (current?.id === videoData.id && current?.publishedAt === videoData.publishedAt) {
+      console.log(`Latest video is unchanged: ${videoData.id}`);
+      return;
+    }
+
     await writeFile(path, JSON.stringify(videoData, null, 2));
 
     console.log('Successfully updated video data');
