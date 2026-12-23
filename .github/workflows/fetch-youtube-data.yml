@@ -5,14 +5,18 @@ on:
     - cron: '*/30 * * * *'
   workflow_dispatch:
 
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: fetch-youtube-data
+
 jobs:
   fetch-data:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          token: ${{ secrets.PAT_GITHUB }}
       
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -26,9 +30,23 @@ jobs:
           CHANNEL_ID: ${{ vars.CHANNEL_ID }}
         run: bun run scripts/fetch-youtube-data.ts
         
-      - name: Commit and push if changed
+      - name: Commit, push and deploy if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git config --global user.name 'GitHub Action'
-          git config --global user.email 'action@github.com'
           git add public/data/
-          git diff --quiet && git diff --staged --quiet || (git commit -m "build: update YouTube data" && git push)
+          if git diff --staged --quiet; then
+            echo "No new video"
+            exit 0
+          fi
+          git config user.name 'GitHub Action'
+          git config user.email 'action@github.com'
+          git commit -m "build: update YouTube data"
+          git push
+          gh workflow run deploy.yml --ref "$GITHUB_REF_NAME"
+
+      # Scheduled workflows are disabled after 60 days without commits
+      - name: Keep schedule enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/fetch-youtube-data.yml/enable"
